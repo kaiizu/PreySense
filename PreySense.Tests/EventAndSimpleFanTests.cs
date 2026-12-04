@@ -86,6 +86,63 @@ public class EventAndSimpleFanTests
     }
 
     [TestMethod]
+    public void PowerStateRefreshesWithoutRediscoveryUntilTheDeviceDisappears()
+    {
+        var clock = new PowerCacheClock();
+        string? present = "first";
+        int discoveries = 0;
+        int? power = 4;
+        var cache = new DeviceHelper.DisplayPowerStateCache(
+            _ => { discoveries++; return present; },
+            id => id == present ? (true, power) : (false, null), clock);
+
+        Assert.AreEqual(4, cache.Read("VEN_10DE"));
+        power = 1;
+        Assert.AreEqual(4, cache.Read("ven_10de"));
+        clock.Advance(1);
+        Assert.AreEqual(1, cache.Read("VEN_10DE"));
+        power = null;
+        clock.Advance(1);
+        Assert.IsNull(cache.Read("VEN_10DE"));
+        Assert.AreEqual(1, discoveries);
+
+        present = "replacement";
+        power = 4;
+        clock.Advance(1);
+        Assert.AreEqual(4, cache.Read("VEN_10DE"));
+        Assert.AreEqual(2, discoveries);
+
+        cache.Invalidate();
+        Assert.AreEqual(4, cache.Read("VEN_10DE"));
+        Assert.AreEqual(3, discoveries);
+    }
+
+    [TestMethod]
+    public void MissingDeviceDiscoveryIsRetriedWithoutEnumeratingEverySecond()
+    {
+        var clock = new PowerCacheClock();
+        int discoveries = 0;
+        var cache = new DeviceHelper.DisplayPowerStateCache(
+            _ => ++discoveries == 1 ? null : "instance", _ => (true, 4), clock);
+
+        Assert.IsNull(cache.Read("VEN_10DE"));
+        clock.Advance(1);
+        Assert.IsNull(cache.Read("VEN_10DE"));
+        Assert.AreEqual(1, discoveries);
+        clock.Advance(29);
+        Assert.AreEqual(4, cache.Read("VEN_10DE"));
+        Assert.AreEqual(2, discoveries);
+    }
+
+    private sealed class PowerCacheClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _ticks;
+        public void Advance(int seconds) => _ticks += TimeSpan.FromSeconds(seconds).Ticks;
+    }
+
+    [TestMethod]
     public void FanStagePresetsExposeEcRiseAndRpmFields()
     {
         var balanced = FanCurveProfile.DefaultStages(1);
