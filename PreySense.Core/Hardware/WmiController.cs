@@ -843,7 +843,14 @@ namespace PreySense.Helpers
                     
                     using var outParams = InvokeWmi(obj, AcerWmi.BatteryMethods.SetHealthControl, inParams,
                         fields: $"uBatteryNo=1;uFunctionMask=1;uFunctionStatus={normalizedMode};uReservedIn=0000000000");
-                    return true;
+                    object? ReadResult(string name) => outParams?.Properties.Cast<PropertyData>()
+                        .FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
+                    var firmwareStatus = ReadResult("uReturn");
+                    var returnValue = ReadResult("ReturnValue");
+                    bool accepted = IsBatteryModeAccepted(firmwareStatus, returnValue);
+                    if (!accepted)
+                        AppLogger.Error($"Battery charge limit rejected (uReturn={firmwareStatus}, ReturnValue={returnValue}).");
+                    return accepted;
                 }
                 catch (Exception ex)
                 {
@@ -854,6 +861,10 @@ namespace PreySense.Helpers
                 }
             }
         }
+
+        internal static bool IsBatteryModeAccepted(object? firmwareStatus, object? returnValue) =>
+            (firmwareStatus is null or (ushort)0) &&
+            (returnValue is true or (uint)0 || returnValue is null && firmwareStatus is (ushort)0);
 
         public bool SetLcdOverdrive(bool enable)
         {
