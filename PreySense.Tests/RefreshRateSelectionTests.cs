@@ -153,9 +153,9 @@ public class RefreshRateSelectionTests
         const string intelPanel = @"\\?\DISPLAY#TMA2045#5&11fde816&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
         const string nvidiaPanel = @"\\?\DISPLAY#tma2045#5&cab46f&0&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
         const string externalMonitor = @"\\?\DISPLAY#DEL4321#5&cab46f&0&UID4354#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
-        var nvidia = new DisplayManager.PanelRoute("NVIDIA", nvidiaPanel, null, 10, 10);
-        var intel = new DisplayManager.PanelRoute(null, intelPanel, null, 11, 11);
-        var external = new DisplayManager.PanelRoute("External", externalMonitor, null, 10, 10);
+        var nvidia = new DisplayManager.PanelRoute("NVIDIA", nvidiaPanel, null, 10);
+        var intel = new DisplayManager.PanelRoute(null, intelPanel, null, 11);
+        var external = new DisplayManager.PanelRoute("External", externalMonitor, null, 10);
         string? embedded = null, alias = null;
         string Edid(string path) => path == externalMonitor ? "external-edid" : "panel-edid";
 
@@ -166,21 +166,21 @@ public class RefreshRateSelectionTests
     }
 
     [TestMethod]
-    public void NativeConnectorTypeIdentifiesThePanelWithoutReadingEdid()
+    public void EmbeddedConnectorIdentifiesThePanelWithoutReadingEdid()
     {
-        var nvidia = new DisplayManager.PanelRoute("NVIDIA", "panel", null, 10, 11);
+        var panel = new DisplayManager.PanelRoute("Intel", "panel", null, 11);
         string? embedded = null, alias = null;
 
-        Assert.AreEqual(nvidia, DisplayManager.SelectBuiltInPanel([nvidia], () => [], _ => null, ref embedded, ref alias));
+        Assert.AreEqual(panel, DisplayManager.SelectBuiltInPanel([panel], () => [], _ => null, ref embedded, ref alias));
         Assert.AreEqual("panel", embedded);
     }
 
     [TestMethod]
     public void AmbiguousEdidMatchAndClonedSourcesCannotRetargetTheInternalPanel()
     {
-        var nvidia = new DisplayManager.PanelRoute("NVIDIA", "panel-dds", null, 10, 10);
-        var intel = new DisplayManager.PanelRoute(null, "panel-embedded", null, 11, 11);
-        var external = new DisplayManager.PanelRoute("External", "external", null, 10, 10);
+        var nvidia = new DisplayManager.PanelRoute("NVIDIA", "panel-dds", null, 10);
+        var intel = new DisplayManager.PanelRoute(null, "panel-embedded", null, 11);
+        var external = new DisplayManager.PanelRoute("External", "external", null, 10);
         string? embedded = null, alias = null;
 
         Assert.IsNull(DisplayManager.SelectBuiltInPanel([nvidia, external], () => [intel], _ => "same-edid", ref embedded, ref alias));

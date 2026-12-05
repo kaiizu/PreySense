@@ -10,29 +10,14 @@ public static partial class DisplayManager
 {
     private const uint QdcAllPaths = 1;
     private const uint ExternalDisplayPort = 10;
-    private const uint DisplayConfigDeviceInfoGetTargetBaseType = 6;
     private static readonly object PanelIdentityGate = new();
     private static string? _embeddedPanelPath;
     private static string? _verifiedDisplayPortPath;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DisplayConfigTargetBaseType
-    {
-        public uint Type;
-        public uint Size;
-        public Luid AdapterId;
-        public uint Id;
-        public uint OutputTechnology;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
-    private static extern int DisplayConfigGetTargetBaseType(ref DisplayConfigTargetBaseType request);
-
     internal readonly record struct PanelRoute(
-        string? Source, string? MonitorPath, string? Name, uint Technology, uint BaseTechnology)
+        string? Source, string? MonitorPath, string? Name, uint Technology)
     {
-        public bool IsEmbedded => IsBuiltInOutputTechnology(Technology)
-            || Technology == ExternalDisplayPort && IsBuiltInOutputTechnology(BaseTechnology);
+        public bool IsEmbedded => IsBuiltInOutputTechnology(Technology);
     }
 
     private static PanelRoute[] ReadPanelRoutes(bool active = true)
@@ -58,17 +43,8 @@ public static partial class DisplayManager
             uint technology = targetPath.OutputTechnology;
             // Inactive paths have incomplete path data. The target name supplies its reported connector.
             if (!active && named) technology = target.OutputTechnology;
-            var baseType = new DisplayConfigTargetBaseType
-            {
-                Type = DisplayConfigDeviceInfoGetTargetBaseType,
-                Size = (uint)Marshal.SizeOf<DisplayConfigTargetBaseType>(),
-                AdapterId = targetPath.AdapterId,
-                Id = targetPath.Id
-            };
-            uint baseTechnology = technology == ExternalDisplayPort && DisplayConfigGetTargetBaseType(ref baseType) == ErrorSuccess
-                ? baseType.OutputTechnology : technology;
             routes[i] = new PanelRoute(sourceName, named ? target.MonitorDevicePath : null,
-                named ? target.MonitorFriendlyDeviceName?.Trim() : null, technology, baseTechnology);
+                named ? target.MonitorFriendlyDeviceName?.Trim() : null, technology);
         }
         return routes;
     }
@@ -104,7 +80,8 @@ public static partial class DisplayManager
             && (SamePath(route.MonitorPath, knownAlias) || SamePath(route.MonitorPath, knownEmbedded))).ToArray();
         if (known.Length > 0) return known is [var match] ? match : null;
 
-        // At cold startup an inactive embedded target can establish the panel's identity.
+        // A target base type query on DisplayPort can block Optimus return after Modern Standby.
+        // At cold startup use the EDID from the inactive embedded target to identify the panel.
         string?[] references = embeddedPath != null ? [embeddedPath] : readAll().Where(route => route.IsEmbedded)
             .Select(route => route.MonitorPath).Where(path => !string.IsNullOrWhiteSpace(path))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
