@@ -1,4 +1,6 @@
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using PreySense.Frontend.Services;
 
 namespace PreySense.Tests;
@@ -84,7 +86,9 @@ public sealed class UpdateCheckServiceTests
     }
 
     [TestMethod]
-    public void ApplyStagedUpdateRestoresTheOriginalWhenTheNewBuildCannotStart()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ApplyStagedUpdatePreservesPermissionsDuringSwapAndRollback(bool protectFromInheritance)
     {
         string dir = Directory.CreateTempSubdirectory("PreySenseUpdate").FullName;
         try
@@ -93,11 +97,22 @@ public sealed class UpdateCheckServiceTests
             File.WriteAllText(exe, "old");
             File.WriteAllText(staged, "new");
 
+            const AccessControlSections access = AccessControlSections.Access;
+            var originalFile = new FileInfo(exe);
+            var original = originalFile.GetAccessControl(access);
+            var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            original.AddAccessRule(new FileSystemAccessRule(administrators, FileSystemRights.FullControl, AccessControlType.Allow));
+            if (protectFromInheritance) original.SetAccessRuleProtection(true, preserveInheritance: true);
+            originalFile.SetAccessControl(original);
+            string expected = originalFile.GetAccessControl(access).GetSecurityDescriptorSddlForm(access);
+
             UpdateCheckService.ApplyStagedUpdate(exe, staged, old);
+            Assert.AreEqual(expected, originalFile.GetAccessControl(access).GetSecurityDescriptorSddlForm(access));
             Assert.ThrowsExactly<InvalidOperationException>(() =>
                 UpdateCheckService.StartUpdated(exe, staged, old, 1, (_, _) => throw new InvalidOperationException("no start")));
 
             Assert.AreEqual("old", File.ReadAllText(exe));
+            Assert.AreEqual(expected, originalFile.GetAccessControl(access).GetSecurityDescriptorSddlForm(access));
             Assert.IsFalse(File.Exists(old));
         }
         finally { Directory.Delete(dir, recursive: true); }

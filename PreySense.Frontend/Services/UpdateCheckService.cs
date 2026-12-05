@@ -3,12 +3,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32.SafeHandles;
 using PreySense.Core.Configuration;
 using PreySense.Helpers;
 
@@ -241,12 +244,39 @@ namespace PreySense.Frontend.Services
 
         private static (string Exe, string Staged, string Previous)? _pendingRestart;
 
+        private const uint FilePersistentAcls = 0x00000008;
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, IntPtr volumeName,
+            uint volumeNameSize, IntPtr serialNumber, IntPtr maximumComponentLength, out uint fileSystemFlags,
+            IntPtr fileSystemName, uint fileSystemNameSize);
+
+        private static void CopyExecutableAccessRules(string exe, string staged)
+        {
+            using var handle = File.OpenHandle(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (!GetVolumeInformationByHandleW(handle, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, out uint flags, IntPtr.Zero, 0))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if ((flags & FilePersistentAcls) == 0) return;
+
+            const AccessControlSections access = AccessControlSections.Access;
+            var stagedFile = new FileInfo(staged);
+            var original = new FileInfo(exe).GetAccessControl(access);
+            var candidate = stagedFile.GetAccessControl(access);
+            if (candidate.GetSecurityDescriptorSddlForm(access) == original.GetSecurityDescriptorSddlForm(access)) return;
+
+            candidate.SetSecurityDescriptorBinaryForm(original.GetSecurityDescriptorBinaryForm(), access);
+            stagedFile.SetAccessControl(candidate);
+        }
+
         /// <summary>
         /// Renames the running executable aside (Windows allows that, not overwriting it) and moves the
         /// staged build into its place. A failed move restores the original.
         /// </summary>
         internal static void ApplyStagedUpdate(string exe, string staged, string previous)
         {
+            // Apply the original access rules before moving either executable.
+            CopyExecutableAccessRules(exe, staged);
             if (File.Exists(previous)) File.Delete(previous);
             File.Move(exe, previous);
             try
