@@ -275,8 +275,10 @@ namespace PreySense.Frontend.Services
         /// </summary>
         internal static void ApplyStagedUpdate(string exe, string staged, string previous)
         {
-            // Apply the original access rules before moving either executable.
-            CopyExecutableAccessRules(exe, staged);
+            // Apply the original access rules before moving either executable. A failure here only loses custom
+            // permissions (the new file keeps the folder's inherited ones), so it must not block the update.
+            try { CopyExecutableAccessRules(exe, staged); }
+            catch (Exception ex) { AppLogger.Error($"Update: could not copy the executable's access rules: {ex.Message}"); }
             if (File.Exists(previous)) File.Delete(previous);
             File.Move(exe, previous);
             try
