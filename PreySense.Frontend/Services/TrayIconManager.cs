@@ -243,13 +243,20 @@ namespace PreySense.Frontend.Services
 
             ApplyMenuTheme(ThemeManager.IsLightTheme);
 
-            // Explorer runs at medium integrity even when the startup task runs PreySense elevated.
-            if (_hWnd != IntPtr.Zero && !ChangeWindowMessageFilterEx(_hWnd, WM_TRAY_CALLBACK, MSGFLT_ALLOW, IntPtr.Zero))
-                PreySense.AppLogger.Error($"Failed to allow tray notifications: {Marshal.GetLastWin32Error()}");
+            // Explorer runs at medium integrity even when the startup task runs PreySense elevated, so both its
+            // icon callbacks and its "TaskbarCreated" broadcast (sent after Explorer restarts, to re-add icons)
+            // must be let through UIPI.
+            foreach (uint message in TrayMessagesToAllow(WM_TRAY_CALLBACK, _taskbarCreatedMsg))
+                if (_hWnd != IntPtr.Zero && !ChangeWindowMessageFilterEx(_hWnd, message, MSGFLT_ALLOW, IntPtr.Zero))
+                    PreySense.AppLogger.Error($"Failed to allow tray message 0x{message:X}: {Marshal.GetLastWin32Error()}");
 
             InitTrayIcon();
             TelemetryCoordinator.SnapshotAvailable += OnSnapshotAvailable;
         }
+
+        /// <summary>Messages Explorer sends that an elevated PreySense must accept (0 = not registered).</summary>
+        internal static uint[] TrayMessagesToAllow(int callback, uint taskbarCreated) =>
+            taskbarCreated == 0 ? [(uint)callback] : [(uint)callback, taskbarCreated];
 
         private void InitTrayIcon()
         {

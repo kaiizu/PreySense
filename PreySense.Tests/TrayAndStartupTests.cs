@@ -131,6 +131,16 @@ namespace PreySense.Tests
         }
 
         [TestMethod]
+        public void ElevatedTrayAcceptsClicksAndTheExplorerRestartBroadcast()
+        {
+            // Without TaskbarCreated, an elevated PreySense never re-adds its icons after Explorer restarts.
+            CollectionAssert.AreEqual(new uint[] { TrayIconManager.WM_TRAY_CALLBACK, 0xC123 },
+                TrayIconManager.TrayMessagesToAllow(TrayIconManager.WM_TRAY_CALLBACK, 0xC123));
+            CollectionAssert.AreEqual(new uint[] { TrayIconManager.WM_TRAY_CALLBACK },
+                TrayIconManager.TrayMessagesToAllow(TrayIconManager.WM_TRAY_CALLBACK, 0));
+        }
+
+        [TestMethod]
         public void MainWindow_PredatorKeyActivation_UsesCleanForegroundAndFocusArchitecture()
         {
             string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
