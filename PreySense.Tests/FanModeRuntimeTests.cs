@@ -31,8 +31,14 @@ public class FanModeRuntimeTests
     };
     private static void Set(object target, string field, object value) =>
         target.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(target, value);
-    private static void Run(MainViewModel vm, string method, params object[] args) =>
-        typeof(MainViewModel).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(vm, args);
+    private static void Run(MainViewModel vm, string method, params object[] args)
+    {
+        var info = typeof(MainViewModel).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        // Fill trailing optional parameters with their defaults.
+        var parameters = info.GetParameters();
+        var full = args.Concat(parameters.Skip(args.Length).Select(p => p.DefaultValue)).ToArray();
+        info.Invoke(vm, full);
+    }
     private static void Select(MainViewModel vm, FanControlMode mode)
     {
         Run(vm, "ResetFanFollower");
@@ -87,6 +93,26 @@ public class FanModeRuntimeTests
 
         Run(vm, "ProcessFanCurves", sample);
         Assert.AreEqual("curve:40/50", hardware.Calls[^1], "The curve resumes once the temperature is back.");
+    }
+
+    [TestMethod]
+    public void AHardwareOperationPausingTelemetryDoesNotTripTheFanFailSafe()
+    {
+        var hardware = new RecordingFans();
+        var vm = Create(hardware);
+        Select(vm, FanControlMode.Custom);
+        var sample = hardware.GetCurrentTelemetry();
+        Run(vm, "ProcessFanCurves", sample);
+
+        // A GPU mode switch holds the hardware gate for several seconds; telemetry sends placeholders.
+        for (int i = 1; i < MainViewModel.PausedTelemetryLimit; i++)
+            Run(vm, "ProcessFanCurves", sample with { CpuTemp = -1 }, true);
+        Assert.DoesNotContain("mode:0", hardware.Calls, "A paused sampler is not a dead sensor.");
+
+        Run(vm, "ProcessFanCurves", sample with { CpuTemp = -1 }, true);
+        Assert.AreEqual("mode:0", hardware.Calls[^1], "A pause this long still hands the fans to the firmware.");
+        Run(vm, "ProcessFanCurves", sample with { CpuTemp = -1 }, true);
+        Assert.AreEqual(1, hardware.Calls.Count(c => c == "mode:0"), "The release happens once.");
     }
 
     [TestMethod]

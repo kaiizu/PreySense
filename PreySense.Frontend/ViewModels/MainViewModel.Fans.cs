@@ -166,7 +166,7 @@ public partial class MainViewModel
     private void OnFanSnapshot(TelemetrySnapshot snapshot)
     {
         if (!_disposed && _fanSnapshotsSubscribed)
-            ProcessFanCurves(snapshot.ToHardwareTelemetry());
+            ProcessFanCurves(snapshot.ToHardwareTelemetry(), telemetryPaused: !snapshot.IsValid);
     }
 
     private void DisposeFanTelemetry()
@@ -206,7 +206,9 @@ public partial class MainViewModel
         _fanControllerState = FanControllerState.Inactive;
         // Keep override ownership until hardware successfully returns to Auto.
     }
-    private void ProcessFanCurves(HardwareTelemetry telemetry)
+    /// <param name="telemetryPaused">The snapshot is a placeholder because a hardware operation (for example a GPU
+    /// mode switch) holds the hardware gate, not a reading without a CPU temperature.</param>
+    private void ProcessFanCurves(HardwareTelemetry telemetry, bool telemetryPaused = false)
     {
         if (_disposed) return;
         lock (_fanControlGate)
@@ -283,15 +285,20 @@ public partial class MainViewModel
             {
                 _fanControllerState = FanControllerState.WaitingForCpuTemperature;
                 // Fail-safe: a curve must not keep a low request while blind. After a few seconds without a CPU
-                // temperature, hand both fans back to the firmware, which reads its own sensors.
-                if (++_missingCpuTemperatureTicks == MissingCpuTemperatureLimit && _fanOverrideActive)
+                // temperature, hand both fans back to the firmware, which reads its own sensors. A pause while a
+                // hardware operation holds the gate gets longer: a GPU mode switch takes several seconds, and the
+                // release itself is a firmware call (SMI).
+                int limit = telemetryPaused ? PausedTelemetryLimit : MissingCpuTemperatureLimit;
+                if (++_missingCpuTemperatureTicks >= limit && !_missingCpuTemperatureReleased && _fanOverrideActive)
                 {
+                    _missingCpuTemperatureReleased = true;
                     AppLogger.Error("Fan curve: no CPU temperature, fans returned to firmware Auto until it is back.");
                     ReleaseCustomFans();
                 }
                 return;
             }
             _missingCpuTemperatureTicks = 0;
+            _missingCpuTemperatureReleased = false;
             int gpuTemp = telemetry.GpuTemp is > 0 and <= 125 ? telemetry.GpuTemp : 0;
             var (cpuRequested, gpuRequested, _) = _fanFollower.EvaluateProfile(
                 telemetry.CpuTemp, gpuTemp, _runningFanProfile, now);
@@ -314,7 +321,9 @@ public partial class MainViewModel
 
     // Telemetry ticks about once a second.
     internal const int MissingCpuTemperatureLimit = 5;
+    internal const int PausedTelemetryLimit = 30;
     private int _missingCpuTemperatureTicks;
+    private bool _missingCpuTemperatureReleased;
 
     private bool SendFanTargets(int cpu, int gpu)
     {
