@@ -74,6 +74,9 @@ namespace PreySense.Frontend.ViewModels
         /// <summary>The selected monitor was picked because the built-in panel was off, not by the user.</summary>
         private volatile bool _displayAutoSelected;
 
+        private const int RefreshRateReadAttempts = 5;
+        internal static int RefreshRateRetryDelayMs = 250;
+
         internal RefreshRateSnapshot ReadRefreshRateSnapshot()
         {
             IReadOnlyList<DisplayManager.DisplayTargetInfo> displays = Array.Empty<DisplayManager.DisplayTargetInfo>();
@@ -98,8 +101,16 @@ namespace PreySense.Frontend.ViewModels
             int current = 0;
             try
             {
-                rates = _hw.GetSupportedRefreshRates(id);
-                current = _hw.GetDisplayRefreshRate(id);
+                // Right after a GPU route change Windows can briefly report no mode or a rate outside the list.
+                for (int attempt = 0; ; attempt++)
+                {
+                    rates = _hw.GetSupportedRefreshRates(id);
+                    current = _hw.GetDisplayRefreshRate(id);
+                    if (displays.Count == 0 || (current > 1 && rates.Contains(current)) ||
+                        attempt == RefreshRateReadAttempts - 1 || _disposed)
+                        break;
+                    Thread.Sleep(RefreshRateRetryDelayMs);
+                }
             }
             catch (Exception ex)
             {
@@ -293,11 +304,38 @@ namespace PreySense.Frontend.ViewModels
             }
         }
 
+        private bool _pendingDisplayRefreshAfterSwitch;
+        private int _displayReadGeneration;
+
+        // A display change during a manual GPU switch is replayed once the switch ends instead of being lost.
+        private bool ShouldDeferDisplayRefresh()
+        {
+            lock (_displaySettingsDebounceLock ?? this)
+            {
+                if (Volatile.Read(ref _gpuSwitchInProgress) == 0) return false;
+                _pendingDisplayRefreshAfterSwitch = true;
+                return true;
+            }
+        }
+
+        private void CompleteGpuSwitchAndFlushPendingDisplayRefresh()
+        {
+            lock (_displaySettingsDebounceLock ?? this)
+            {
+                Volatile.Write(ref _gpuSwitchInProgress, 0);
+                if (!_pendingDisplayRefreshAfterSwitch) return;
+                _pendingDisplayRefreshAfterSwitch = false;
+                if (!_disposed) TriggerDisplayStateRefresh();
+            }
+        }
+
         public async Task RefreshDisplayAndDdsStateAsync()
         {
-            if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0) return;
-
+            if (_disposed) return;
             int revision = Volatile.Read(ref _gpuDisplayRevision);
+            if (ShouldDeferDisplayRefresh()) return;
+            // An older read that finishes late must not overwrite a newer one.
+            int readGeneration = Interlocked.Increment(ref _displayReadGeneration);
 
             var result = await Task.Run(() =>
             {
@@ -306,26 +344,28 @@ namespace PreySense.Frontend.ViewModels
                 return (biosDiscrete, dds, display: ReadRefreshRateSnapshot());
             });
 
-            if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
-                revision != Volatile.Read(ref _gpuDisplayRevision))
+            if (_disposed || ShouldDeferDisplayRefresh() ||
+                revision != Volatile.Read(ref _gpuDisplayRevision) ||
+                readGeneration != Volatile.Read(ref _displayReadGeneration))
                 return;
 
             if (_dispatcher == null || _dispatcher.CheckAccess())
             {
-                ApplyDisplayAndDdsState(result, revision);
+                ApplyDisplayAndDdsState(result, revision, readGeneration);
             }
             else
             {
-                _ = _dispatcher.InvokeAsync(() => ApplyDisplayAndDdsState(result, revision));
+                await _dispatcher.InvokeAsync(() => ApplyDisplayAndDdsState(result, revision, readGeneration));
             }
         }
 
         private void ApplyDisplayAndDdsState(
             (bool biosDiscrete, DdsStatus? dds, RefreshRateSnapshot display) result,
-            int revision)
+            int revision, int readGeneration)
         {
-            if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
-                revision != Volatile.Read(ref _gpuDisplayRevision))
+            if (_disposed || ShouldDeferDisplayRefresh() ||
+                revision != Volatile.Read(ref _gpuDisplayRevision) ||
+                readGeneration != Volatile.Read(ref _displayReadGeneration))
                 return;
 
             bool wasBiosDiscrete = IsBiosDiscreteGpuActive;
@@ -366,7 +406,8 @@ namespace PreySense.Frontend.ViewModels
                 CurrentRefreshRate = Math.Max(0, hwRate);
 
                 string[] nextRates = RefreshRateOptions(supportedRates, CurrentRefreshRate);
-                if (!AvailableRefreshRates.SequenceEqual(nextRates))
+                bool optionsChanged = !AvailableRefreshRates.SequenceEqual(nextRates);
+                if (optionsChanged)
                 {
                     AvailableRefreshRates.Clear();
                     foreach (string rate in nextRates)
@@ -384,7 +425,12 @@ namespace PreySense.Frontend.ViewModels
                 Is120HzSupported = supportedRates.Contains(120);
                 Is240HzSupported = supportedRates.Contains(240);
 
-                SelectedRefreshRateOption = CurrentRefreshRate > 0 ? $"{CurrentRefreshRate} Hz" : null;
+                string? selection = CurrentRefreshRate > 0 ? $"{CurrentRefreshRate} Hz" : null;
+                bool selectionUnchanged = SelectedRefreshRateOption == selection;
+                SelectedRefreshRateOption = selection;
+                // Refilling the list clears the ComboBox selection even when the rate is the same.
+                if (optionsChanged && selectionUnchanged)
+                    OnPropertyChanged(nameof(SelectedRefreshRateOption));
 
                 NotifyRefreshRateChanged();
             }

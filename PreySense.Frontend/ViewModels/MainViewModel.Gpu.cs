@@ -271,7 +271,7 @@ namespace PreySense.Frontend.ViewModels
             finally
             {
                 IsBusy = false;
-                System.Threading.Volatile.Write(ref _gpuSwitchInProgress, 0);
+                CompleteGpuSwitchAndFlushPendingDisplayRefresh();
             }
         }
 
