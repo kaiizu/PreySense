@@ -56,7 +56,11 @@ namespace PreySense.Frontend.Controls
             IsHitTestVisible = false;
             Loaded += (_, _) => UpdateAnimation();
             Unloaded += (_, _) => StopAnimation();
-            IsVisibleChanged += (_, _) => UpdateAnimation();
+            IsVisibleChanged += (_, _) =>
+            {
+                UpdateAnimation();
+                if (IsVisible) InvalidateVisual();
+            };
         }
 
         private static void OnSeriesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -66,9 +70,12 @@ namespace PreySense.Frontend.Controls
             if (e.NewValue is TelemetrySeries series) series.Changed += graph.OnReading;
         }
 
+        // Readings keep arriving while the window is hidden (KeepGraphHistory). Rendering a hidden window during
+        // an NVIDIA Advanced Optimus switch keeps the panel on the dGPU after the game exits (#95), so a hidden
+        // graph only records and redraws once it is shown again.
         private void OnReading()
         {
-            if (!_animating) InvalidateVisual();
+            if (!_animating && IsVisible) InvalidateVisual();
         }
 
         private static bool AnimationsAllowed =>
