@@ -108,9 +108,50 @@ namespace PreySense.Frontend.ViewModels
             return new RefreshRateSnapshot(displays, id, rates, current, autoSelected);
         }
 
+        // Set once the main window has been shown and then hidden. Upstream found on a PHN16S-71 that rebuilding
+        // the refresh-rate ComboBox of a hidden, already realized window keeps NVIDIA Advanced Optimus from moving
+        // the panel back to the iGPU after a game (#95), so while hidden only the state is kept and the lists wait.
+        private bool _displayListsDeferred;
+        private RefreshRateSnapshot? _pendingRefreshRateSnapshot;
+
+        internal void SetDisplayListsDeferred(bool deferred)
+        {
+            _displayListsDeferred = deferred;
+            if (deferred || _pendingRefreshRateSnapshot is not { } pending) return;
+            _pendingRefreshRateSnapshot = null;
+            ApplyRefreshRateSnapshot(pending);
+        }
+
+        internal static string[] RefreshRateOptions(IEnumerable<int>? supportedRates, int currentRate)
+        {
+            var rates = (supportedRates ?? []).Distinct().ToList();
+            if (currentRate > 0 && !rates.Contains(currentRate)) rates.Add(currentRate);
+            return rates.OrderByDescending(r => r).Select(r => $"{r} Hz").ToArray();
+        }
+
+        /// <summary>Refresh-rate choices for the tray menu, including state that arrived while the window was hidden.</summary>
+        internal (IReadOnlyList<string> Options, int Current)? TrayRefreshRateChoices()
+        {
+            if (_pendingRefreshRateSnapshot is { } pending)
+            {
+                var options = RefreshRateOptions(pending.Rates, pending.CurrentRate);
+                return options.Length > 0 && pending.CurrentRate > 0 ? (options, pending.CurrentRate) : null;
+            }
+            return IsRefreshRateControlAvailable && AvailableRefreshRates.Count > 0
+                ? (AvailableRefreshRates.ToList(), CurrentRefreshRate)
+                : null;
+        }
+
         internal void ApplyRefreshRateSnapshot(RefreshRateSnapshot snapshot)
         {
             _displayAutoSelected = snapshot.AutoSelected;
+            if (_displayListsDeferred)
+            {
+                _pendingRefreshRateSnapshot = snapshot;
+                _selectedDisplayId = snapshot.DisplayId;
+                if (_hw is ProductionHardwareService production) production.DisplayGpuTarget = snapshot.DisplayId;
+                return;
+            }
             ApplyDisplayChoices(snapshot.Displays, snapshot.DisplayId);
             ApplyRefreshRateOptions(snapshot.Rates, snapshot.CurrentRate);
         }
@@ -324,10 +365,7 @@ namespace PreySense.Frontend.ViewModels
                 _isUpdatingRefreshRateSelection = true;
                 CurrentRefreshRate = Math.Max(0, hwRate);
 
-                var orderedRates = supportedRates.Distinct().ToList();
-                if (CurrentRefreshRate > 0 && !orderedRates.Contains(CurrentRefreshRate))
-                    orderedRates.Add(CurrentRefreshRate);
-                string[] nextRates = orderedRates.OrderByDescending(r => r).Select(r => $"{r} Hz").ToArray();
+                string[] nextRates = RefreshRateOptions(supportedRates, CurrentRefreshRate);
                 if (!AvailableRefreshRates.SequenceEqual(nextRates))
                 {
                     AvailableRefreshRates.Clear();
@@ -335,7 +373,7 @@ namespace PreySense.Frontend.ViewModels
                         AvailableRefreshRates.Add(rate);
                 }
 
-                IsRefreshRateControlAvailable = orderedRates.Count > 0 && CurrentRefreshRate > 0;
+                IsRefreshRateControlAvailable = nextRates.Length > 0 && CurrentRefreshRate > 0;
                 RefreshRateUnavailableText = IsRefreshRateControlAvailable
                     ? null
                     : LocalizationService.Translate(IsDisplaySelectorVisible

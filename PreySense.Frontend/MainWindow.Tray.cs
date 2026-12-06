@@ -44,11 +44,11 @@ namespace PreySense.Frontend
                     Checked: vm.IsBiosDiscreteGpuActive, Radio: true));
                 items.Add(new TrayMenuItem(T("GPU Mode"), Children: gpuModes));
 
-                if (vm.IsRefreshRateControlAvailable && vm.AvailableRefreshRates.Count > 0)
+                if (vm.TrayRefreshRateChoices() is var (rateOptions, currentRate))
                 {
-                    string current = $"{vm.CurrentRefreshRate} Hz";
+                    string current = $"{currentRate} Hz";
                     var rates = new List<TrayMenuItem>();
-                    foreach (string option in vm.AvailableRefreshRates)
+                    foreach (string option in rateOptions)
                     {
                         string picked = option;
                         rates.Add(new TrayMenuItem(option, () => WithWindow(() => _ = vm.CommitPickedRefreshRateAsync(picked)),

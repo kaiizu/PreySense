@@ -35,6 +35,7 @@ public partial class MainViewModel
         if (_disposed) visible = false;
         if (_mainWindowTelemetryVisible == visible) return;
         _mainWindowTelemetryVisible = visible;
+        SetDisplayListsDeferred(!visible);
         _mainWindowTelemetryRevision++;
         if (visible) TelemetryCoordinator.SnapshotAvailable += OnMainWindowTelemetrySnapshot;
         else TelemetryCoordinator.SnapshotAvailable -= OnMainWindowTelemetrySnapshot;
