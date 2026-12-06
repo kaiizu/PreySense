@@ -207,7 +207,11 @@ namespace PreySense.Frontend
             try
             {
                 await Task.Delay(StartupUpdateCheckDelay, cancellationToken);
-                if (!_exiting)
+                if (_exiting) return;
+                // The same update would be offered again right away; explain what happened instead.
+                if (Services.UpdateCheckService.TakeBlockedUpdateNotice())
+                    await Services.UpdateCheckService.ShowBlockedUpdateAsync();
+                else
                     await Services.UpdateCheckService.CheckForUpdatesAsync();
             }
             catch (OperationCanceledException) { }

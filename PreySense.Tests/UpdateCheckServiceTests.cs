@@ -117,4 +117,22 @@ public sealed class UpdateCheckServiceTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    [TestMethod]
+    public void ABlockedUpdateRestartsThePreviousVersionAndExplainsWhy()
+    {
+        string? started = null;
+        string[]? startedArgs = null;
+        UpdateCheckService.RestartPreviousAfterFailedUpdate(@"C:\Tools\PreySense\PreySense.exe", 4242,
+            (path, args) => { started = path; startedArgs = args; });
+        Assert.AreEqual(@"C:\Tools\PreySense\PreySense.exe", started);
+        CollectionAssert.AreEqual(new[] { UpdateCheckService.AfterUpdateArgument, "4242", UpdateCheckService.UpdateBlockedArgument }, startedArgs);
+
+        UpdateCheckService.CompletePendingUpdate(startedArgs!);
+        Assert.IsTrue(UpdateCheckService.TakeBlockedUpdateNotice());
+        Assert.IsFalse(UpdateCheckService.TakeBlockedUpdateNotice(), "The notice is shown once.");
+
+        UpdateCheckService.CompletePendingUpdate([UpdateCheckService.AfterUpdateArgument, "4242"]);
+        Assert.IsFalse(UpdateCheckService.TakeBlockedUpdateNotice());
+    }
 }

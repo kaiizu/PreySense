@@ -60,6 +60,12 @@ internal static partial class UiText
             ("PreySense will download the update, restart and keep your settings.", "PreySense 将下载更新并重新启动，您的设置会保留。", "PreySense अपडेट डाउनलोड करके फिर से शुरू होगा और आपकी सेटिंग्स बनी रहेंगी।", "PreySense descargará la actualización y se reiniciará conservando tu configuración.", "PreySense téléchargera la mise à jour et redémarrera en conservant vos réglages.", "PreySense güncellemeyi indirip yeniden başlayacak, ayarlarınız korunacak."),
             ("Refresh Rate", "刷新率", "रिफ्रेश रेट", "Tasa de refresco", "Taux de rafraîchissement", "Yenileme Hızı"),
             ("MUX (restart)", "MUX（需重启）", "MUX (रीस्टार्ट)", "MUX (reinicia)", "MUX (redémarrage)", "MUX (yeniden başlatır)"),
+            ("The new version could not start, so PreySense kept the current one. Windows may have blocked it (Smart App Control or another app control policy).",
+                "新版本无法启动，PreySense 已保留当前版本。Windows 可能阻止了它（智能应用控制或其他应用控制策略）。",
+                "नया संस्करण शुरू नहीं हो सका, इसलिए PreySense ने मौजूदा संस्करण रखा। हो सकता है Windows ने इसे रोका हो (स्मार्ट ऐप कंट्रोल या कोई अन्य ऐप नियंत्रण नीति)।",
+                "La nueva versión no pudo iniciarse, así que PreySense conservó la actual. Puede que Windows la haya bloqueado (Control inteligente de aplicaciones u otra directiva de control de aplicaciones).",
+                "La nouvelle version n’a pas pu démarrer : PreySense a conservé la version actuelle. Windows l’a peut-être bloquée (Smart App Control ou une autre stratégie de contrôle des applications).",
+                "Yeni sürüm başlatılamadı, bu yüzden PreySense mevcut sürümü korudu. Windows engellemiş olabilir (Akıllı Uygulama Denetimi veya başka bir uygulama denetimi ilkesi)."),
             ("The update could not be installed.", "无法安装更新。", "अपडेट इंस्टॉल नहीं हो सका।", "No se pudo instalar la actualización.", "Impossible d’installer la mise à jour.", "Güncelleme yüklenemedi."),
         ];
         foreach (var row in rows)

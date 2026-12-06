@@ -32,6 +32,10 @@ namespace PreySense.Frontend.Services
 
         /// <summary>Passed to the new executable with the old process id so it waits for that process to exit.</summary>
         internal const string AfterUpdateArgument = "--after-update";
+        internal const string UpdateBlockedArgument = "--update-blocked";
+        internal const string UpdateBlockedMessage =
+            "The new version could not start, so PreySense kept the current one. Windows may have blocked it (Smart App Control or another app control policy).";
+        private static bool _updateBlocked;
         internal const string StagedFileName = "PreySense.update.exe";
         internal const string PreviousFileName = "PreySense.old.exe";
 
@@ -304,8 +308,31 @@ namespace PreySense.Frontend.Services
             catch (Exception ex)
             {
                 AppLogger.Error($"Updated PreySense did not start; restored the previous version: {ex.Message}");
+                RestartPreviousAfterFailedUpdate(paths.Exe, Environment.ProcessId, StartProcess);
             }
         }
+
+        /// <summary>This process is already exiting: start the restored version so PreySense does not just disappear.</summary>
+        internal static void RestartPreviousAfterFailedUpdate(string exe, int currentProcessId, Action<string, string[]> start)
+        {
+            try
+            {
+                start(exe, [AfterUpdateArgument, currentProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    UpdateBlockedArgument]);
+            }
+            catch (Exception ex) { AppLogger.Error($"Could not restart the previous PreySense: {ex.Message}"); }
+        }
+
+        /// <summary>True once, at startup, when the previous run restored this version after a blocked update.</summary>
+        internal static bool TakeBlockedUpdateNotice()
+        {
+            bool blocked = _updateBlocked;
+            _updateBlocked = false;
+            return blocked;
+        }
+
+        internal static Task ShowBlockedUpdateAsync() =>
+            ShowMessageAsync(null, LocalizationService.Translate(UpdateBlockedMessage));
 
         /// <summary>Starts the swapped-in build; if it cannot start, the previous executable goes back in place.</summary>
         internal static void StartUpdated(string exe, string staged, string previous, int currentProcessId,
@@ -340,6 +367,7 @@ namespace PreySense.Frontend.Services
         /// </summary>
         internal static void CompletePendingUpdate(string[] args)
         {
+            _updateBlocked = Array.Exists(args, a => a.Equals(UpdateBlockedArgument, StringComparison.OrdinalIgnoreCase));
             int index = Array.FindIndex(args, a => a.Equals(AfterUpdateArgument, StringComparison.OrdinalIgnoreCase));
             if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int pid) && pid != Environment.ProcessId)
             {
