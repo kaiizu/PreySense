@@ -355,7 +355,7 @@ namespace PreySense.Frontend.ViewModels
             }
             else
             {
-                await _dispatcher.InvokeAsync(() => ApplyDisplayAndDdsState(result, revision, readGeneration));
+                _ = _dispatcher.InvokeAsync(() => ApplyDisplayAndDdsState(result, revision, readGeneration));
             }
         }
 
