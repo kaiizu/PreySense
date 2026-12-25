@@ -55,6 +55,41 @@ public class TelemetryGraphTests
     }
 
     [TestMethod]
+    public void TheGraphAnimatesOnlyWhileItIsShown()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var graph = new TelemetryGraph();
+                Assert.IsFalse(graph.IsAnimating, "Not hosted yet.");
+                using (var host = new System.Windows.Interop.HwndSource(
+                    new System.Windows.Interop.HwndSourceParameters("graph test", 200, 60) { WindowStyle = 0 }) { RootVisual = graph })
+                {
+                    Pump();
+                    Assert.AreEqual(System.Windows.SystemParameters.ClientAreaAnimation, graph.IsAnimating);
+                    graph.Visibility = System.Windows.Visibility.Collapsed;
+                    Assert.IsFalse(graph.IsAnimating, "A hidden graph must stop its timer (#95).");
+                    graph.Visibility = System.Windows.Visibility.Visible;
+                    Assert.AreEqual(System.Windows.SystemParameters.ClientAreaAnimation, graph.IsAnimating);
+                }
+                Pump();
+                Assert.IsFalse(graph.IsAnimating, "Closing the window must stop the timer.");
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)));
+        if (failure != null) throw new AssertFailedException(failure.Message, failure);
+
+        static void Pump() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { },
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
+
+    [TestMethod]
     [DoNotParallelize]
     public void HiddenHistoryAsksForTemperaturesAndCpuUsageOnly()
     {

@@ -1,11 +1,12 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace PreySense.Frontend.Controls
 {
     /// <summary>
     /// A small live graph of one <see cref="TelemetrySeries"/>: usage as a soft filled area and temperature as a line.
-    /// It redraws every frame while visible, with the time axis sliding continuously and drawn one second behind live,
+    /// It redraws 15 times a second while visible, with the time axis sliding continuously and drawn one second behind live,
     /// so each new reading is traced in progressively instead of jumping in. Curves are Catmull-Rom smoothed.
     /// With Windows animations off it redraws only when a reading arrives.
     /// </summary>
@@ -49,11 +50,16 @@ namespace PreySense.Frontend.Controls
         /// <summary>Snapshot tests draw at this moment instead of the live clock.</summary>
         internal double? FixedTime { get; set; }
 
-        private bool _animating;
+        // The axis slides only a few pixels a second, so 15 steps are each a fraction of a pixel. A subscription to
+        // CompositionTarget.Rendering would redraw at the monitor's rate and keep WPF producing frames.
+        private readonly DispatcherTimer _frames = new(DispatcherPriority.Render) { Interval = TimeSpan.FromSeconds(1.0 / 15) };
+
+        internal bool IsAnimating => _frames.IsEnabled;
 
         public TelemetryGraph()
         {
             IsHitTestVisible = false;
+            _frames.Tick += (_, _) => InvalidateVisual();
             Loaded += (_, _) => UpdateAnimation();
             Unloaded += (_, _) => StopAnimation();
             IsVisibleChanged += (_, _) =>
@@ -75,7 +81,7 @@ namespace PreySense.Frontend.Controls
         // graph only records and redraws once it is shown again.
         private void OnReading()
         {
-            if (!_animating && IsVisible) InvalidateVisual();
+            if (!IsAnimating && IsVisible) InvalidateVisual();
         }
 
         private static bool AnimationsAllowed =>
@@ -84,22 +90,11 @@ namespace PreySense.Frontend.Controls
         private void UpdateAnimation()
         {
             bool shouldAnimate = IsLoaded && IsVisible && AnimationsAllowed;
-            if (shouldAnimate && !_animating)
-            {
-                CompositionTarget.Rendering += OnFrame;
-                _animating = true;
-            }
-            else if (!shouldAnimate) StopAnimation();
+            if (shouldAnimate) _frames.Start();
+            else StopAnimation();
         }
 
-        private void StopAnimation()
-        {
-            if (!_animating) return;
-            CompositionTarget.Rendering -= OnFrame;
-            _animating = false;
-        }
-
-        private void OnFrame(object? sender, EventArgs e) => InvalidateVisual();
+        private void StopAnimation() => _frames.Stop();
 
         protected override void OnRender(DrawingContext dc)
         {
@@ -107,7 +102,7 @@ namespace PreySense.Frontend.Controls
             var points = Series?.Points;
             if (w <= 0 || h <= 0 || points is null || points.Count == 0) return;
 
-            double now = FixedTime ?? (_animating ? TelemetrySeries.Now - DelaySeconds : points[^1].Seconds);
+            double now = FixedTime ?? (IsAnimating ? TelemetrySeries.Now - DelaySeconds : points[^1].Seconds);
             dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h)));
 
             var usage = Trace(points, now, w, p => p.Usage, v => h - Math.Clamp(v, 0, 100) / 100.0 * (h - 1));
