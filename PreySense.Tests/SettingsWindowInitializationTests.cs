@@ -7,7 +7,7 @@ using PreySense.Frontend.Views;
 namespace PreySense.Tests;
 
 [TestClass]
-[DoNotParallelize]
+// The WPF work runs in a child test host, so this only waits for it and can share the parallel phase.
 public class SettingsWindowInitializationTests
 {
     [TestMethod]
