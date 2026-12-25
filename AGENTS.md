@@ -15,7 +15,9 @@ Repository guidance for AI coding agents working in `PreySense`.
 
 ### Build & Test Cadence
 - **Do NOT run `dotnet build` or `dotnet test` after every single edit.**
-- Batch edits first, use targeted `--filter` test runs only when needed, and reserve a full solution build/test for the end of a multi-file task or when explicitly requested.
+- Batch edits first, use targeted `test_tools\Test.ps1 -Filter` runs only when needed, and reserve `-Full` for the end of a multi-file task or when explicitly requested.
+- After a failure read the output or `TestResults\last.trx`; do not rerun the suite to see names or messages. Rerun only the failed tests, with `-NoBuild` if no source changed.
+- One full green run is still required before committing.
 
 ## Project Layout
 
@@ -28,11 +30,11 @@ Repository guidance for AI coding agents working in `PreySense`.
 ## Build, Test & Publish
 
 ```powershell
-# Run full solution tests
-dotnet test PreySense.slnx -c Release
+# Run the tests you are working on (add -NoBuild if no source changed)
+.\test_tools\Test.ps1 -Filter GpuDisplayStateTests
 
-# Run test project directly
-dotnet test PreySense.Tests\PreySense.Tests.csproj -c Release
+# Run every test once, at the end of a task
+.\test_tools\Test.ps1 -Full
 
 # Run smoke test
 .\test_tools\Run.ps1 -SmokeTest
