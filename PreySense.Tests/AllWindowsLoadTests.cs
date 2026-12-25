@@ -11,7 +11,7 @@ namespace PreySense.Tests;
 /// MainWindow loads in its snapshot mode (no tray icon, hooks or hardware).
 /// </summary>
 [TestClass]
-[DoNotParallelize]
+// The WPF work runs in a child test host, so this only waits for it and can share the parallel phase.
 public class AllWindowsLoadTests
 {
     private const string ChildFlag = "PREYSENSE_ALL_WINDOWS_SMOKE_CHILD";
