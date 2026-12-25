@@ -313,6 +313,59 @@ public class GpuDisplayStateTests
         Assert.AreEqual(0, hardware.SetGpuMuxModeCallCount, "A restart must be confirmed before staging a firmware change.");
     }
 
+    [TestMethod]
+    public async Task PassiveRefreshKeepsTheKnownModeWhileTheDgpuSleeps()
+    {
+        // Upstream #108 / 3e29ddb: the DDS read initializes NvCpl, so display-change, resume and window-shown
+        // refreshes must not make it while Windows reports the dGPU outside D0.
+        var hardware = new SleepAwareDds { Awake = false };
+        var vm = CreateDdsViewModel(hardware);
+
+        // No known mode yet (startup): even an asleep dGPU is read once, so the mode is never left unknown.
+        await vm.RefreshDisplayAndDdsStateAsync();
+        Assert.AreEqual(1, hardware.Reads);
+        Assert.IsTrue(vm.IsGpuAutoActive);
+
+        // Known mode and dGPU asleep: the passive refresh keeps it without touching the driver.
+        await vm.RefreshDisplayAndDdsStateAsync();
+        await vm.RefreshDisplayAndDdsStateAsync();
+        Assert.AreEqual(1, hardware.Reads);
+        Assert.IsTrue(vm.IsGpuAutoActive);
+
+        // Awake again: the refresh reads live.
+        hardware.Awake = true;
+        await vm.RefreshDisplayAndDdsStateAsync();
+        Assert.AreEqual(2, hardware.Reads);
+    }
+
+    [TestMethod]
+    public void ModeSwitchesUpdateTheModeKeptForPassiveRefreshes()
+    {
+        var hardware = new SleepAwareDds { Awake = false };
+        var vm = CreateDdsViewModel(hardware);
+        var apply = typeof(MainViewModel).GetMethod("ApplyDdsStatus", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var read = typeof(MainViewModel).GetMethod("ReadGpuDisplayState", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        // A confirmed switch to Optimus (applied by the switch path) is what a later asleep refresh must report.
+        apply.Invoke(vm, [new DdsStatus(true, false, DdsActiveMux.Optimus, 0, 0)]);
+        var (_, dds) = ((bool, DdsStatus?))read.Invoke(vm, [true])!;
+        Assert.AreEqual(0, hardware.Reads);
+        Assert.AreEqual(0, MainViewModel.DdsModeIndex(dds));
+    }
+
+    private sealed class SleepAwareDds : MockHardwareService, IHardwareService
+    {
+        public bool Awake;
+        public int Reads;
+        public new bool IsDdsAvailable => true;
+        public bool IsNvidiaGpuAwake() => Awake;
+        public new DdsStatus? GetDdsStatus()
+        {
+            Reads++;
+            return new DdsStatus(true, true, DdsActiveMux.Optimus, 0, 0);
+        }
+    }
+
     private sealed class FirmwareDiscreteDds(DdsStatus? status) : MockHardwareService, IHardwareService
     {
         public int FirmwareReads, DdsWrites;

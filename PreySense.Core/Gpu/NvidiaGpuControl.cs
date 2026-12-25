@@ -27,7 +27,20 @@ namespace PreySense.Gpu
         public void RefreshDevice()
         {
             Volatile.Write(ref _lastUserGpuClientTicks, 0);
+            PreySense.Helpers.DeviceHelper.InvalidateDisplayDevicePowerStateCache();
             Volatile.Write(ref _internalGpu, GetInternalDiscreteGpu());
+        }
+
+        /// <summary>
+        /// Drops every NVIDIA handle PreySense holds (adapter, NVML session, thermal entry points) once Windows
+        /// reports the dGPU outside D0, so nothing stale survives a D3cold power cycle. The next D0 sample
+        /// enumerates once again (upstream 1e8fdd8 / d894b11, limited to the asleep case).
+        /// </summary>
+        public void ReleaseResources()
+        {
+            Volatile.Write(ref _internalGpu, null);
+            NvmlHelper.Shutdown();
+            NvapiThermal.Reset();
         }
 
         /// <summary>Enumerates the NVIDIA adapter once a caller has already confirmed the dGPU is in D0.</summary>
@@ -261,7 +274,8 @@ namespace PreySense.Gpu
             if (!Wants(TelemetryMetrics.Gpu)) return default;
             if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") != 1)
             {
-                NvmlHelper.Shutdown();
+                if (Volatile.Read(ref _internalGpu) is not null) ReleaseResources();
+                else NvmlHelper.Shutdown();
                 return default;
             }
             // Windows reports D0: now NVAPI adapter discovery cannot wake the dGPU.

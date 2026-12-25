@@ -65,6 +65,11 @@ namespace PreySense.Core.Services
 
         // NVIDIA Advanced Optimus (Dynamic Display Switch / DDS - Reboot-Free)
         bool IsDdsAvailable { get; }
+        /// <summary>
+        /// Windows reports the NVIDIA GPU in D0 (CM_POWER_DATA, no driver call). Passive refreshes skip the DDS
+        /// read when it is false: checking DDS initializes the NVIDIA control-panel library. Mocks report awake.
+        /// </summary>
+        bool IsNvidiaGpuAwake() => true;
         void RefreshGpuAdapter() { }
         bool IsDdsSupported();
         Gpu.DdsStatus? GetDdsStatus();

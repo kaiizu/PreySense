@@ -339,7 +339,7 @@ namespace PreySense.Frontend.ViewModels
 
             var result = await Task.Run(() =>
             {
-                var (biosDiscrete, dds) = ReadGpuDisplayState();
+                var (biosDiscrete, dds) = ReadGpuDisplayState(passive: true);
 
                 return (biosDiscrete, dds, display: ReadRefreshRateSnapshot());
             });

@@ -216,6 +216,8 @@ namespace PreySense.Frontend.Services
             return BatteryControl.SetBatteryLimit(_wmi, limitMode);
         }
 
+        public bool IsNvidiaGpuAwake() => DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1;
+
         public int? GetGpuMuxMode()
         {
             return _wmi.GetGpuMuxModeWmi();
