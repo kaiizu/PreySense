@@ -61,7 +61,15 @@ namespace PreySense.Frontend.ViewModels
                 GpuMuxModeName = "dGPU Only";
         }
 
-        private (bool biosDiscrete, DdsStatus? dds) ReadGpuDisplayState()
+        private DdsStatus? _lastDdsStatus;
+
+        /// <param name="passive">
+        /// Display-change, resume and window-shown refreshes. While Windows reports the dGPU asleep they keep the
+        /// last known DDS state instead of reading it: the read initializes the NVIDIA control-panel library and can
+        /// wake the GPU (upstream 3e29ddb, #108). Startup and explicit GPU operations always read live, so the mode
+        /// is never left unknown.
+        /// </param>
+        private (bool biosDiscrete, DdsStatus? dds) ReadGpuDisplayState(bool passive = false)
         {
             try
             {
@@ -69,7 +77,13 @@ namespace PreySense.Frontend.ViewModels
             }
             catch (Exception ex) { AppLogger.Error($"GPU topology read failed: {ex.Message}"); }
 
+            var cached = Volatile.Read(ref _lastDdsStatus);
+            if (passive && HasKnownDdsSelection(cached) && !_hw.IsNvidiaGpuAwake())
+                return (false, cached);
+
             DdsStatus? dds = ReadLiveDdsStatus();
+            if (HasKnownDdsSelection(dds)) Volatile.Write(ref _lastDdsStatus, dds);
+            else if (passive && HasKnownDdsSelection(cached)) dds = cached;
             return (!HasKnownDdsSelection(dds) && ReadFirmwareDiscrete(), dds);
         }
 
@@ -134,6 +148,8 @@ namespace PreySense.Frontend.ViewModels
 
         private void ApplyDdsStatus(DdsStatus? status)
         {
+            // Every applied live state (startup, mode switches, refreshes) feeds the passive-refresh cache.
+            if (HasKnownDdsSelection(status)) Volatile.Write(ref _lastDdsStatus, status);
             if (IsBiosDiscreteGpuActive) return;
             ActiveGpuMuxMode = DdsModeIndex(status) ?? -1;
             GpuMuxModeName = GetGpuModeName(ActiveGpuMuxMode);

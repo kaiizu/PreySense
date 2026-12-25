@@ -19,6 +19,18 @@ public static class NvapiThermal
     private static IntPtr _gpu;
     private static Read? _readSensors, _readChannels;
 
+    /// <summary>Forgets the cached adapter handle and entry points; the next read in D0 enumerates again.</summary>
+    public static void Reset()
+    {
+        lock (Gate)
+        {
+            _initialized = false;
+            _gpu = IntPtr.Zero;
+            _readSensors = null;
+            _readChannels = null;
+        }
+    }
+
     private static void EnsureInitialized()
     {
         if (_initialized) return;
